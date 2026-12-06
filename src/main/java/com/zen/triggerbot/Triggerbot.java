@@ -29,7 +29,7 @@ public class Triggerbot {
     private long targetAcquiredTime = 0L;
     private long currentReactionDelay = 0L;
     
-    private float targetCooldownThreshold = 1.0f;
+    private float targetCooldownThreshold = 0.95f;
 
     private static final double MAX_LOCK_DISTANCE = 15.0;
     private static final double MAX_REACH = 3.0;
@@ -85,7 +85,7 @@ public class Triggerbot {
         if (lockedTarget == null && crosshairTarget != null) {
             lockedTarget = crosshairTarget;
             targetAcquiredTime = System.currentTimeMillis();
-            currentReactionDelay = 150 + random.nextInt(101); 
+            currentReactionDelay = 120 + random.nextInt(81); 
         }
 
         if (lockedTarget == null) return;
@@ -220,6 +220,6 @@ public class Triggerbot {
         swordCooldownTicks = 0;
         targetAcquiredTime = 0;
         
-        targetCooldownThreshold = 0.93f + (random.nextFloat() * 0.17f);
+        targetCooldownThreshold = 0.90f + (random.nextFloat() * 0.10f);
     }
 }
