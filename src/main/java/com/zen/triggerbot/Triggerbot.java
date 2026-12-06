@@ -28,7 +28,8 @@ public class Triggerbot {
     private final Random random = new Random();
     private long targetAcquiredTime = 0L;
     private long currentReactionDelay = 0L;
-    private float targetCooldownThreshold = 0.90f;
+    
+    private float targetCooldownThreshold = 1.0f;
 
     private static final double MAX_LOCK_DISTANCE = 15.0;
     private static final double MAX_REACH = 3.0;
@@ -55,7 +56,6 @@ public class Triggerbot {
         if (mc.currentScreen != null) return;
         if (mc.player.isDead() || mc.player.getHealth() <= 0.0f) return;
 
-        // Kendi işlemlerini yaparken (yemek yeme, kalkan tutma vb.) vurmayı engelle
         if (mc.player.isUsingItem() || mc.player.isBlocking()) {
             lockedTarget = null;
             targetAcquiredTime = 0;
@@ -86,7 +86,6 @@ public class Triggerbot {
             lockedTarget = crosshairTarget;
             targetAcquiredTime = System.currentTimeMillis();
             currentReactionDelay = 150 + random.nextInt(101); 
-            targetCooldownThreshold = 0.80f + (random.nextFloat() * 0.10f);
         }
 
         if (lockedTarget == null) return;
@@ -108,20 +107,16 @@ public class Triggerbot {
         boolean inShieldDropWindow = (System.currentTimeMillis() - shieldDropWindowStart) < (1500 + random.nextInt(1001));
 
         if (targetBlocking) {
-            // Balta varsa direkt vur (kalkanı kır)
             if (hasAxe) {
                 attack(mc, lockedTarget);
                 return;
             }
-            // Balta yoksa ve 1-2 saniyelik kalkan kırma penceresi aktifse vur
             if (inShieldDropWindow) {
                 attack(mc, lockedTarget);
             }
-            // Pencere bittiyse veya yoksa vurma, bekle.
             return;
         }
 
-        // Rakip kalkan tutmuyorsa normal vur
         attack(mc, lockedTarget);
     }
 
@@ -224,6 +219,7 @@ public class Triggerbot {
 
         swordCooldownTicks = 0;
         targetAcquiredTime = 0;
-        targetCooldownThreshold = 0.80f + (random.nextFloat() * 0.10f);
+        
+        targetCooldownThreshold = 0.93f + (random.nextFloat() * 0.17f);
     }
 }
