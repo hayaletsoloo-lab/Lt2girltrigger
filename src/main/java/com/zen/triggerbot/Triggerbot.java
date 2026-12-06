@@ -6,15 +6,16 @@ import net.minecraft.entity.LivingEntity;
 import net.minecraft.entity.effect.StatusEffects;
 import net.minecraft.entity.mob.MobEntity;
 import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.entity.projectile.ProjectileUtil;
 import net.minecraft.item.*;
 import net.minecraft.util.Hand;
 import net.minecraft.util.hit.BlockHitResult;
 import net.minecraft.util.hit.EntityHitResult;
 import net.minecraft.util.hit.HitResult;
+import net.minecraft.util.math.Box;
 import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.RaycastContext;
 
+import java.util.Optional;
 import java.util.Random;
 
 public class Triggerbot {
@@ -83,6 +84,10 @@ public class Triggerbot {
 
         if (lockedTarget == null) return;
 
+        // Crosshair'in hala tam o entity üzerinde olup olmadığını doğrula
+        LivingEntity currentCrosshair = getCrosshairTarget(mc);
+        if (currentCrosshair != lockedTarget) return;
+
         if (mc.player.distanceTo(lockedTarget) > MAX_REACH) return;
         if (!hasLineOfSight(mc, lockedTarget)) return;
 
@@ -112,38 +117,47 @@ public class Triggerbot {
     }
 
     private LivingEntity getCrosshairTarget(MinecraftClient mc) {
-        double reach = MAX_REACH;
-        Vec3d eye = mc.player.getEyePos();
-        Vec3d look = mc.player.getRotationVec(1.0f);
+        Entity camera = mc.getCameraEntity();
+        if (camera == null) return null;
 
+        double reach = MAX_REACH;
+        Vec3d eyePos = camera.getEyePos();
+        Vec3d lookVec = camera.getRotationVec(1.0f);
+        Vec3d endPos = eyePos.add(lookVec.multiply(reach));
+
+        // Crosshair'in baktığı yönde bir blok var mı?
         BlockHitResult blockHit = mc.world.raycast(new RaycastContext(
-                eye, eye.add(look.multiply(reach)),
+                eyePos, endPos,
                 RaycastContext.ShapeType.COLLIDER,
                 RaycastContext.FluidHandling.NONE,
-                mc.player
+                camera
         ));
 
-        double maxDist = reach;
+        // Eğer blok varsa mesafeyi kısıtla
         if (blockHit.getType() != HitResult.Type.MISS) {
-            maxDist = Math.min(maxDist, eye.distanceTo(blockHit.getPos()));
+            reach = eyePos.distanceTo(blockHit.getPos());
         }
 
-        EntityHitResult entityHit = ProjectileUtil.raycast(
-                mc.player,
-                eye,
-                eye.add(look.multiply(maxDist)),
-                mc.player.getBoundingBox().expand(maxDist),
-                e -> e instanceof LivingEntity
-                        && e != mc.player
-                        && !e.isSpectator()
-                        && e.isAlive(),
-                maxDist * maxDist
-        );
+        // Sadece ışının değdiği en yakın entity'yi bul (tam merkez)
+        Box searchBox = new Box(eyePos, eyePos.add(lookVec.multiply(reach))).expand(1.0);
+        EntityHitResult hitResult = null;
+        double closestDist = Double.MAX_VALUE;
 
-        if (entityHit != null && entityHit.getEntity() instanceof LivingEntity le) {
-            if (le instanceof PlayerEntity || le instanceof MobEntity) {
-                return le;
+        for (Entity entity : mc.world.getOtherEntities(camera, searchBox, e -> e instanceof LivingEntity && !e.isSpectator() && e.isAlive())) {
+            Box entityBox = entity.getBoundingBox().expand(entity.getTargetingMargin());
+            Optional<Vec3d> hitVec = entityBox.raycast(eyePos, endPos);
+            
+            if (hitVec.isPresent()) {
+                double dist = eyePos.distanceTo(hitVec.get());
+                if (dist < closestDist) {
+                    closestDist = dist;
+                    hitResult = new EntityHitResult(entity, hitVec.get());
+                }
             }
+        }
+
+        if (hitResult != null && hitResult.getEntity() instanceof LivingEntity le) {
+            return le;
         }
         return null;
     }
@@ -178,9 +192,14 @@ public class Triggerbot {
     private boolean isCooldownReady(MinecraftClient mc) {
         ItemStack stack = mc.player.getMainHandStack();
         Item item = stack.getItem();
+        
+        // Vanilla cooldown hesabı
         if (isWeapon(item)) {
-            return mc.player.getAttackCooldownProgress(0.5f) >= targetCooldownThreshold;
+            float progress = mc.player.getAttackCooldownProgress(0.5f);
+            return progress >= targetCooldownThreshold;
         }
+        
+        // Boş el veya blok için kılıç cooldown hızını taklit et (13 tick)
         return swordCooldownTicks >= (SWORD_COOLDOWN_TICKS + random.nextInt(3)); 
     }
 
