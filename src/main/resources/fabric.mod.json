@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": "triggerbot",
+  "version": "${version}",
+  "name": "Triggerbot",
+  "description": "Client-side triggerbot with lock, smart hit, and shield logic.",
+  "authors": ["Zen"],
+  "license": "MIT",
+  "environment": "client",
+  "entrypoints": {
+    "client": ["com.zen.triggerbot.TriggerbotMod"]
+  },
+  "depends": {
+    "fabricloader": ">=0.16.0",
+    "minecraft": "~1.21.1",
+    "java": ">=21",
+    "fabric-api": "*"
+  }
+}
