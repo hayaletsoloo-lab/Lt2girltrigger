@@ -55,6 +55,13 @@ public class Triggerbot {
         if (mc.currentScreen != null) return;
         if (mc.player.isDead() || mc.player.getHealth() <= 0.0f) return;
 
+        // Kendi işlemlerini yaparken (yemek yeme, kalkan tutma vb.) vurmayı engelle
+        if (mc.player.isUsingItem() || mc.player.isBlocking()) {
+            lockedTarget = null;
+            targetAcquiredTime = 0;
+            return;
+        }
+
         if (swordCooldownTicks < 100) swordCooldownTicks++;
 
         boolean blockingNow = mc.player.isBlocking();
@@ -84,7 +91,6 @@ public class Triggerbot {
 
         if (lockedTarget == null) return;
 
-        // Crosshair'in hala tam o entity üzerinde olup olmadığını doğrula
         LivingEntity currentCrosshair = getCrosshairTarget(mc);
         if (currentCrosshair != lockedTarget) return;
 
@@ -98,21 +104,24 @@ public class Triggerbot {
         if (!isCooldownReady(mc)) return;
 
         boolean targetBlocking = lockedTarget.isBlocking();
-        boolean critWindow = isInCritWindow(mc);
         boolean hasAxe = mc.player.getMainHandStack().getItem() instanceof AxeItem;
         boolean inShieldDropWindow = (System.currentTimeMillis() - shieldDropWindowStart) < (1500 + random.nextInt(1001));
 
         if (targetBlocking) {
-            if (inShieldDropWindow) {
+            // Balta varsa direkt vur (kalkanı kır)
+            if (hasAxe) {
                 attack(mc, lockedTarget);
                 return;
             }
-            if (hasAxe && critWindow) {
+            // Balta yoksa ve 1-2 saniyelik kalkan kırma penceresi aktifse vur
+            if (inShieldDropWindow) {
                 attack(mc, lockedTarget);
             }
+            // Pencere bittiyse veya yoksa vurma, bekle.
             return;
         }
 
+        // Rakip kalkan tutmuyorsa normal vur
         attack(mc, lockedTarget);
     }
 
@@ -125,7 +134,6 @@ public class Triggerbot {
         Vec3d lookVec = camera.getRotationVec(1.0f);
         Vec3d endPos = eyePos.add(lookVec.multiply(reach));
 
-        // Crosshair'in baktığı yönde bir blok var mı?
         BlockHitResult blockHit = mc.world.raycast(new RaycastContext(
                 eyePos, endPos,
                 RaycastContext.ShapeType.COLLIDER,
@@ -133,12 +141,10 @@ public class Triggerbot {
                 camera
         ));
 
-        // Eğer blok varsa mesafeyi kısıtla
         if (blockHit.getType() != HitResult.Type.MISS) {
             reach = eyePos.distanceTo(blockHit.getPos());
         }
 
-        // Sadece ışının değdiği en yakın entity'yi bul (tam merkez)
         Box searchBox = new Box(eyePos, eyePos.add(lookVec.multiply(reach))).expand(1.0);
         EntityHitResult hitResult = null;
         double closestDist = Double.MAX_VALUE;
@@ -186,20 +192,19 @@ public class Triggerbot {
                 && !mc.player.isTouchingWater()
                 && !mc.player.isInLava()
                 && !mc.player.hasVehicle()
-                && !mc.player.hasStatusEffect(StatusEffects.BLINDNESS);
+                && !mc.player.hasStatusEffect(StatusEffects.BLINDNESS)
+                && !mc.player.isSleeping()
+                && !mc.player.isSwimming();
     }
 
     private boolean isCooldownReady(MinecraftClient mc) {
         ItemStack stack = mc.player.getMainHandStack();
         Item item = stack.getItem();
         
-        // Vanilla cooldown hesabı
         if (isWeapon(item)) {
             float progress = mc.player.getAttackCooldownProgress(0.5f);
             return progress >= targetCooldownThreshold;
         }
-        
-        // Boş el veya blok için kılıç cooldown hızını taklit et (13 tick)
         return swordCooldownTicks >= (SWORD_COOLDOWN_TICKS + random.nextInt(3)); 
     }
 
