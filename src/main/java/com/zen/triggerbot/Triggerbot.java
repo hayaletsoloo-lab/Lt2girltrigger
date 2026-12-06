@@ -12,7 +12,6 @@ import net.minecraft.util.Hand;
 import net.minecraft.util.hit.BlockHitResult;
 import net.minecraft.util.hit.EntityHitResult;
 import net.minecraft.util.hit.HitResult;
-import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.RaycastContext;
 
@@ -28,7 +27,7 @@ public class Triggerbot {
     private final Random random = new Random();
     private long targetAcquiredTime = 0L;
     private long currentReactionDelay = 0L;
-    private float targetCooldownThreshold = 0.95f;
+    private float targetCooldownThreshold = 0.90f;
 
     private static final double MAX_LOCK_DISTANCE = 15.0;
     private static final double MAX_REACH = 3.0;
@@ -78,8 +77,8 @@ public class Triggerbot {
         if (lockedTarget == null && crosshairTarget != null) {
             lockedTarget = crosshairTarget;
             targetAcquiredTime = System.currentTimeMillis();
-            currentReactionDelay = 120 + random.nextInt(161); 
-            targetCooldownThreshold = 0.85f + (random.nextFloat() * 0.13f);
+            currentReactionDelay = 150 + random.nextInt(101); 
+            targetCooldownThreshold = 0.80f + (random.nextFloat() * 0.10f);
         }
 
         if (lockedTarget == null) return;
@@ -110,26 +109,6 @@ public class Triggerbot {
         }
 
         attack(mc, lockedTarget);
-    }
-
-    public static void onAttackPacket(PlayerEntity player, Entity target) {
-        if (MinecraftClient.getInstance().player == null) return;
-        
-        Vec3d eye = player.getEyePos();
-        Vec3d targetVec = target.getPos().add(0, target.getHeight() * 0.8, 0);
-        Vec3d dir = targetVec.subtract(eye).normalize();
-        
-        float exactYaw = (float) (Math.toDegrees(Math.atan2(dir.z, dir.x)) - 90.0F);
-        float exactPitch = (float) -Math.toDegrees(Math.asin(dir.y));
-        
-        float currentYaw = player.getYaw();
-        float currentPitch = player.getPitch();
-        
-        float deltaYaw = MathHelper.wrapDegrees(exactYaw - currentYaw);
-        float deltaPitch = exactPitch - currentPitch;
-        
-        player.setYaw(currentYaw + deltaYaw);
-        player.setPitch(currentPitch + deltaPitch);
     }
 
     private LivingEntity getCrosshairTarget(MinecraftClient mc) {
@@ -221,6 +200,6 @@ public class Triggerbot {
 
         swordCooldownTicks = 0;
         targetAcquiredTime = 0;
-        targetCooldownThreshold = 0.85f + (random.nextFloat() * 0.13f);
+        targetCooldownThreshold = 0.80f + (random.nextFloat() * 0.10f);
     }
 }
