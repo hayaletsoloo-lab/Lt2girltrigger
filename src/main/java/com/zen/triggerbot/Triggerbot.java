@@ -9,6 +9,7 @@ import net.minecraft.util.hit.BlockHitResult;
 import net.minecraft.util.hit.EntityHitResult;
 import net.minecraft.util.hit.HitResult;
 import net.minecraft.util.math.Box;
+import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.RaycastContext;
 
@@ -25,13 +26,14 @@ public class Triggerbot {
     private int targetAcquiredTicks = 0;
     private int currentReactionDelayTicks = 0;
     
-    private float targetCooldownThreshold = 0.98f;
+    private float targetCooldownThreshold = 0.99f;
 
     private long lastTickTime = 0L;
     private double currentTps = 20.0;
 
     private static final double MAX_LOCK_DISTANCE = 15.0;
     private static final double MAX_REACH = 3.0;
+    private static final double MAX_FOV = 60.0;
     private static final int SWORD_COOLDOWN_TICKS = 13;
 
     public boolean isEnabled() { return enabled; }
@@ -96,7 +98,10 @@ public class Triggerbot {
         LivingEntity currentCrosshair = getCrosshairTarget(mc);
         if (currentCrosshair != lockedTarget) return;
 
-        if (mc.player.distanceTo(lockedTarget) > MAX_REACH) return;
+        if (!isInFov(mc, lockedTarget)) return;
+
+        double dynamicReach = getDynamicReach();
+        if (mc.player.distanceTo(lockedTarget) > dynamicReach) return;
         if (!hasLineOfSight(mc, lockedTarget)) return;
 
         if (targetAcquiredTicks < currentReactionDelayTicks) {
@@ -106,7 +111,26 @@ public class Triggerbot {
 
         if (!isCooldownReady(mc)) return;
 
+        if (random.nextInt(100) < 5) {
+            targetAcquiredTicks = 0;
+            return;
+        }
+
         attack(mc, lockedTarget);
+    }
+
+    private double getDynamicReach() {
+        double tpsFactor = Math.max(currentTps, 10.0) / 20.0;
+        return MAX_REACH * tpsFactor;
+    }
+
+    private boolean isInFov(MinecraftClient mc, LivingEntity target) {
+        Vec3d eye = mc.player.getEyePos();
+        Vec3d targetCenter = target.getPos().add(0.0, target.getHeight() * 0.5, 0.0);
+        Vec3d lookVec = mc.player.getRotationVec(1.0f);
+        Vec3d dirToTarget = targetCenter.subtract(eye).normalize();
+        double angle = Math.toDegrees(Math.acos(lookVec.dotProduct(dirToTarget)));
+        return angle <= MAX_FOV;
     }
 
     private LivingEntity getCrosshairTarget(MinecraftClient mc) {
@@ -202,6 +226,6 @@ public class Triggerbot {
         swordCooldownTicks = 0;
         targetAcquiredTicks = 0;
         
-        targetCooldownThreshold = 0.98f + (random.nextFloat() * 0.02f);
+        targetCooldownThreshold = 0.99f + (random.nextFloat() * 0.01f);
     }
 }
