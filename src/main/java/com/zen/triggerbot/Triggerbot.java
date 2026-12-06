@@ -8,7 +8,6 @@ import net.minecraft.entity.mob.MobEntity;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.entity.projectile.ProjectileUtil;
 import net.minecraft.item.*;
-import net.minecraft.network.packet.c2s.play.PlayerMoveC2SPacket;
 import net.minecraft.util.Hand;
 import net.minecraft.util.hit.BlockHitResult;
 import net.minecraft.util.hit.EntityHitResult;
@@ -129,14 +128,8 @@ public class Triggerbot {
         float deltaYaw = MathHelper.wrapDegrees(exactYaw - currentYaw);
         float deltaPitch = exactPitch - currentPitch;
         
-        float spoofYaw = currentYaw + MathHelper.clamp(deltaYaw, -20.0f, 20.0f);
-        float spoofPitch = currentPitch + MathHelper.clamp(deltaPitch, -15.0f, 15.0f);
-
-        if (MinecraftClient.getInstance().getNetworkHandler() != null) {
-            MinecraftClient.getInstance().getNetworkHandler().sendPacket(
-                new PlayerMoveC2SPacket.LookAndOnGround(spoofYaw, spoofPitch, player.isOnGround())
-            );
-        }
+        player.setYaw(currentYaw + deltaYaw);
+        player.setPitch(currentPitch + deltaPitch);
     }
 
     private LivingEntity getCrosshairTarget(MinecraftClient mc) {
