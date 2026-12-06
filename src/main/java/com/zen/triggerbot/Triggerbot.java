@@ -134,7 +134,7 @@ public class Triggerbot {
 
         if (MinecraftClient.getInstance().getNetworkHandler() != null) {
             MinecraftClient.getInstance().getNetworkHandler().sendPacket(
-                new PlayerMoveC2SPacket.LookAndOnGround(spoofYaw, spoofPitch, player.isOnGround(), player.isHorizontalCollision())
+                new PlayerMoveC2SPacket.LookAndOnGround(spoofYaw, spoofPitch, player.isOnGround())
             );
         }
     }
