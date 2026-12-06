@@ -3,13 +3,16 @@
   "id": "triggerbot",
   "version": "${version}",
   "name": "Triggerbot",
-  "description": "Client-side triggerbot with lock, smart hit, and shield logic.",
+  "description": "Client-side triggerbot.",
   "authors": ["Zen"],
   "license": "MIT",
   "environment": "client",
   "entrypoints": {
     "client": ["com.zen.triggerbot.TriggerbotMod"]
   },
+  "mixins": [
+    "triggerbot.mixins.json"
+  ],
   "depends": {
     "fabricloader": ">=0.16.0",
     "minecraft": "~1.21.1",
