@@ -7,19 +7,17 @@ import net.minecraft.entity.effect.StatusEffects;
 import net.minecraft.entity.mob.MobEntity;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.entity.projectile.ProjectileUtil;
-import net.minecraft.item.AxeItem;
-import net.minecraft.item.HoeItem;
-import net.minecraft.item.Item;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.PickaxeItem;
-import net.minecraft.item.ShovelItem;
-import net.minecraft.item.SwordItem;
+import net.minecraft.item.*;
+import net.minecraft.network.packet.c2s.play.PlayerMoveC2SPacket;
 import net.minecraft.util.Hand;
 import net.minecraft.util.hit.BlockHitResult;
 import net.minecraft.util.hit.EntityHitResult;
 import net.minecraft.util.hit.HitResult;
+import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.RaycastContext;
+
+import java.util.Random;
 
 public class Triggerbot {
     private boolean enabled = false;
@@ -28,10 +26,14 @@ public class Triggerbot {
     private boolean wasBlocking = false;
     private int swordCooldownTicks = 100;
 
+    private final Random random = new Random();
+    private long targetAcquiredTime = 0L;
+    private long currentReactionDelay = 0L;
+    private float targetCooldownThreshold = 0.95f;
+
     private static final double MAX_LOCK_DISTANCE = 15.0;
     private static final double MAX_REACH = 3.0;
-    private static final long SHIELD_DROP_WINDOW_MS = 2000L;
-    private static final int SWORD_COOLDOWN_TICKS = 13; // ceil(20 / 1.6)
+    private static final int SWORD_COOLDOWN_TICKS = 13;
 
     public boolean isEnabled() { return enabled; }
 
@@ -45,6 +47,7 @@ public class Triggerbot {
         wasBlocking = false;
         shieldDropWindowStart = 0L;
         swordCooldownTicks = 100;
+        targetAcquiredTime = 0L;
     }
 
     public void onEndTick(MinecraftClient mc) {
@@ -55,45 +58,46 @@ public class Triggerbot {
 
         if (swordCooldownTicks < 100) swordCooldownTicks++;
 
-        // Shield drop window tracking
         boolean blockingNow = mc.player.isBlocking();
         if (wasBlocking && !blockingNow) {
             shieldDropWindowStart = System.currentTimeMillis();
+            currentReactionDelay = 0;
         }
         wasBlocking = blockingNow;
 
-        // Crosshair target (custom raycast, LOS-aware)
         LivingEntity crosshairTarget = getCrosshairTarget(mc);
 
-        // Lock maintenance
         if (lockedTarget != null) {
-            if (!lockedTarget.isAlive()
-                    || lockedTarget.isRemoved()
+            if (!lockedTarget.isAlive() || lockedTarget.isRemoved() 
                     || mc.player.distanceTo(lockedTarget) > MAX_LOCK_DISTANCE
-                    || !mc.player.canSee(lockedTarget)
                     || !hasLineOfSight(mc, lockedTarget)) {
                 lockedTarget = null;
+                targetAcquiredTime = 0;
             }
         }
 
-        // Acquire lock
         if (lockedTarget == null && crosshairTarget != null) {
             lockedTarget = crosshairTarget;
+            targetAcquiredTime = System.currentTimeMillis();
+            currentReactionDelay = 120 + random.nextInt(161); 
+            targetCooldownThreshold = 0.85f + (random.nextFloat() * 0.13f);
         }
 
         if (lockedTarget == null) return;
 
-        // Reach + LOS
         if (mc.player.distanceTo(lockedTarget) > MAX_REACH) return;
         if (!hasLineOfSight(mc, lockedTarget)) return;
 
-        // Cooldown
+        if (System.currentTimeMillis() - targetAcquiredTime < currentReactionDelay) {
+            return;
+        }
+
         if (!isCooldownReady(mc)) return;
 
         boolean targetBlocking = lockedTarget.isBlocking();
         boolean critWindow = isInCritWindow(mc);
         boolean hasAxe = mc.player.getMainHandStack().getItem() instanceof AxeItem;
-        boolean inShieldDropWindow = (System.currentTimeMillis() - shieldDropWindowStart) < SHIELD_DROP_WINDOW_MS;
+        boolean inShieldDropWindow = (System.currentTimeMillis() - shieldDropWindowStart) < (1500 + random.nextInt(1001));
 
         if (targetBlocking) {
             if (inShieldDropWindow) {
@@ -106,8 +110,33 @@ public class Triggerbot {
             return;
         }
 
-        // Target not blocking
         attack(mc, lockedTarget);
+    }
+
+    public static void onAttackPacket(PlayerEntity player, Entity target) {
+        if (MinecraftClient.getInstance().player == null) return;
+        
+        Vec3d eye = player.getEyePos();
+        Vec3d targetVec = target.getPos().add(0, target.getHeight() * 0.8, 0);
+        Vec3d dir = targetVec.subtract(eye).normalize();
+        
+        float exactYaw = (float) (Math.toDegrees(Math.atan2(dir.z, dir.x)) - 90.0F);
+        float exactPitch = (float) -Math.toDegrees(Math.asin(dir.y));
+        
+        float currentYaw = player.getYaw();
+        float currentPitch = player.getPitch();
+        
+        float deltaYaw = MathHelper.wrapDegrees(exactYaw - currentYaw);
+        float deltaPitch = exactPitch - currentPitch;
+        
+        float spoofYaw = currentYaw + MathHelper.clamp(deltaYaw, -20.0f, 20.0f);
+        float spoofPitch = currentPitch + MathHelper.clamp(deltaPitch, -15.0f, 15.0f);
+
+        if (MinecraftClient.getInstance().getNetworkHandler() != null) {
+            MinecraftClient.getInstance().getNetworkHandler().sendPacket(
+                new PlayerMoveC2SPacket.LookAndOnGround(spoofYaw, spoofPitch, player.isOnGround(), player.isHorizontalCollision())
+            );
+        }
     }
 
     private LivingEntity getCrosshairTarget(MinecraftClient mc) {
@@ -178,9 +207,9 @@ public class Triggerbot {
         ItemStack stack = mc.player.getMainHandStack();
         Item item = stack.getItem();
         if (isWeapon(item)) {
-            return mc.player.getAttackCooldownProgress(0.5f) >= 0.99f;
+            return mc.player.getAttackCooldownProgress(0.5f) >= targetCooldownThreshold;
         }
-        return swordCooldownTicks >= SWORD_COOLDOWN_TICKS;
+        return swordCooldownTicks >= (SWORD_COOLDOWN_TICKS + random.nextInt(3)); 
     }
 
     private boolean isWeapon(Item item) {
@@ -193,8 +222,12 @@ public class Triggerbot {
 
     private void attack(MinecraftClient mc, LivingEntity target) {
         if (mc.interactionManager == null) return;
+        
         mc.interactionManager.attackEntity(mc.player, target);
         mc.player.swingHand(Hand.MAIN_HAND);
+
         swordCooldownTicks = 0;
+        targetAcquiredTime = 0;
+        targetCooldownThreshold = 0.85f + (random.nextFloat() * 0.13f);
     }
 }
