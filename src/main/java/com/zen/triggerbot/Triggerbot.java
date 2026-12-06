@@ -3,9 +3,6 @@ package com.zen.triggerbot;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.LivingEntity;
-import net.minecraft.entity.effect.StatusEffects;
-import net.minecraft.entity.mob.MobEntity;
-import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.item.*;
 import net.minecraft.util.Hand;
 import net.minecraft.util.hit.BlockHitResult;
@@ -21,15 +18,17 @@ import java.util.Random;
 public class Triggerbot {
     private boolean enabled = false;
     private LivingEntity lockedTarget = null;
-    private long shieldDropWindowStart = 0L;
-    private boolean wasBlocking = false;
     private int swordCooldownTicks = 100;
 
     private final Random random = new Random();
-    private long targetAcquiredTime = 0L;
-    private long currentReactionDelay = 0L;
     
-    private float targetCooldownThreshold = 0.95f;
+    private int targetAcquiredTicks = 0;
+    private int currentReactionDelayTicks = 0;
+    
+    private float targetCooldownThreshold = 0.98f;
+
+    private long lastTickTime = 0L;
+    private double currentTps = 20.0;
 
     private static final double MAX_LOCK_DISTANCE = 15.0;
     private static final double MAX_REACH = 3.0;
@@ -44,10 +43,10 @@ public class Triggerbot {
 
     private void reset() {
         lockedTarget = null;
-        wasBlocking = false;
-        shieldDropWindowStart = 0L;
         swordCooldownTicks = 100;
-        targetAcquiredTime = 0L;
+        targetAcquiredTicks = 0;
+        currentReactionDelayTicks = 0;
+        lastTickTime = System.currentTimeMillis();
     }
 
     public void onEndTick(MinecraftClient mc) {
@@ -56,20 +55,24 @@ public class Triggerbot {
         if (mc.currentScreen != null) return;
         if (mc.player.isDead() || mc.player.getHealth() <= 0.0f) return;
 
+        long now = System.currentTimeMillis();
+        if (lastTickTime != 0L) {
+            long delta = now - lastTickTime;
+            if (delta > 0) {
+                double instantTps = 1000.0 / delta;
+                currentTps = currentTps * 0.8 + instantTps * 0.2;
+                if (currentTps > 20.0) currentTps = 20.0; 
+            }
+        }
+        lastTickTime = now;
+
         if (mc.player.isUsingItem() || mc.player.isBlocking()) {
             lockedTarget = null;
-            targetAcquiredTime = 0;
+            targetAcquiredTicks = 0;
             return;
         }
 
         if (swordCooldownTicks < 100) swordCooldownTicks++;
-
-        boolean blockingNow = mc.player.isBlocking();
-        if (wasBlocking && !blockingNow) {
-            shieldDropWindowStart = System.currentTimeMillis();
-            currentReactionDelay = 0;
-        }
-        wasBlocking = blockingNow;
 
         LivingEntity crosshairTarget = getCrosshairTarget(mc);
 
@@ -78,14 +81,14 @@ public class Triggerbot {
                     || mc.player.distanceTo(lockedTarget) > MAX_LOCK_DISTANCE
                     || !hasLineOfSight(mc, lockedTarget)) {
                 lockedTarget = null;
-                targetAcquiredTime = 0;
+                targetAcquiredTicks = 0;
             }
         }
 
         if (lockedTarget == null && crosshairTarget != null) {
             lockedTarget = crosshairTarget;
-            targetAcquiredTime = System.currentTimeMillis();
-            currentReactionDelay = 120 + random.nextInt(81); 
+            targetAcquiredTicks = 0;
+            currentReactionDelayTicks = 3 + random.nextInt(4); 
         }
 
         if (lockedTarget == null) return;
@@ -96,26 +99,12 @@ public class Triggerbot {
         if (mc.player.distanceTo(lockedTarget) > MAX_REACH) return;
         if (!hasLineOfSight(mc, lockedTarget)) return;
 
-        if (System.currentTimeMillis() - targetAcquiredTime < currentReactionDelay) {
+        if (targetAcquiredTicks < currentReactionDelayTicks) {
+            targetAcquiredTicks++;
             return;
         }
 
         if (!isCooldownReady(mc)) return;
-
-        boolean targetBlocking = lockedTarget.isBlocking();
-        boolean hasAxe = mc.player.getMainHandStack().getItem() instanceof AxeItem;
-        boolean inShieldDropWindow = (System.currentTimeMillis() - shieldDropWindowStart) < (1500 + random.nextInt(1001));
-
-        if (targetBlocking) {
-            if (hasAxe) {
-                attack(mc, lockedTarget);
-                return;
-            }
-            if (inShieldDropWindow) {
-                attack(mc, lockedTarget);
-            }
-            return;
-        }
 
         attack(mc, lockedTarget);
     }
@@ -180,27 +169,20 @@ public class Triggerbot {
                 || eye.distanceTo(blockHit.getPos()) >= dist - 0.2;
     }
 
-    private boolean isInCritWindow(MinecraftClient mc) {
-        return mc.player.fallDistance > 0.0f
-                && !mc.player.isOnGround()
-                && !mc.player.isClimbing()
-                && !mc.player.isTouchingWater()
-                && !mc.player.isInLava()
-                && !mc.player.hasVehicle()
-                && !mc.player.hasStatusEffect(StatusEffects.BLINDNESS)
-                && !mc.player.isSleeping()
-                && !mc.player.isSwimming();
-    }
-
     private boolean isCooldownReady(MinecraftClient mc) {
         ItemStack stack = mc.player.getMainHandStack();
         Item item = stack.getItem();
         
+        double tpsMultiplier = 20.0 / Math.max(currentTps, 10.0);
+        
         if (isWeapon(item)) {
             float progress = mc.player.getAttackCooldownProgress(0.5f);
-            return progress >= targetCooldownThreshold;
+            float adjustedThreshold = targetCooldownThreshold * (float)tpsMultiplier;
+            return progress >= adjustedThreshold;
         }
-        return swordCooldownTicks >= (SWORD_COOLDOWN_TICKS + random.nextInt(3)); 
+        
+        int adjustedCooldownTicks = (int) Math.ceil((SWORD_COOLDOWN_TICKS + random.nextInt(2)) * tpsMultiplier);
+        return swordCooldownTicks >= adjustedCooldownTicks; 
     }
 
     private boolean isWeapon(Item item) {
@@ -218,8 +200,8 @@ public class Triggerbot {
         mc.player.swingHand(Hand.MAIN_HAND);
 
         swordCooldownTicks = 0;
-        targetAcquiredTime = 0;
+        targetAcquiredTicks = 0;
         
-        targetCooldownThreshold = 0.90f + (random.nextFloat() * 0.10f);
+        targetCooldownThreshold = 0.98f + (random.nextFloat() * 0.02f);
     }
 }
