@@ -2,9 +2,7 @@
   "required": true,
   "package": "com.zen.triggerbot.mixin",
   "compatibilityLevel": "JAVA_21",
-  "client": [
-    "ClientPlayerInteractionManagerMixin"
-  ],
+  "client": [],
   "injectors": {
     "defaultRequire": 1
   }
